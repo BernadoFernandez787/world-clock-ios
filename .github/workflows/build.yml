@@ -24,7 +24,7 @@ jobs:
             -scheme WorldClock \
             -configuration Release \
             -sdk iphoneos \
-            -derivedData build \
+            -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             build
 
