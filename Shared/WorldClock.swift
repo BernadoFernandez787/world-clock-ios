@@ -2,67 +2,48 @@ import Foundation
 import SwiftUI
 
 struct ClockCity: Identifiable, Codable, Hashable {
-
     let name: String
     let code: String
     let zone: String
 
-    var id: String { zone }
+    var id: String { "\(name)|\(zone)" }
+    var timeZone: TimeZone { TimeZone(identifier: zone) ?? .current }
 
-    var timeZone: TimeZone {
-        TimeZone(identifier: zone) ?? .current
-    }
-
-    func time(_ date: Date = Date()) -> String {
+    private func format(_ date: Date, pattern: String, locale: String) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_GB")
+        formatter.locale = Locale(identifier: locale)
         formatter.timeZone = timeZone
-        formatter.dateFormat = "HH:mm"
+        formatter.dateFormat = pattern
         return formatter.string(from: date)
     }
 
+    func time(_ date: Date = Date()) -> String {
+        format(date, pattern: "HH:mm", locale: "en_GB")
+    }
+
     func day(_ date: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "es_AR")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "EEEE d 'de' MMMM"
-        return formatter.string(from: date).capitalized
+        let value = format(date, pattern: "EEEE d 'de' MMMM", locale: "es_AR")
+        return value.prefix(1).uppercased() + String(value.dropFirst())
     }
 
     func shortDay(_ date: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "es_AR")
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "EEE d MMM"
-        return formatter.string(from: date).capitalized
+        let value = format(date, pattern: "EEE d MMM", locale: "es_AR")
+        return value.prefix(1).uppercased() + String(value.dropFirst())
     }
 
     func difference(_ date: Date = Date()) -> String {
-        let local = TimeZone.current.secondsFromGMT(for: date)
-        let remote = timeZone.secondsFromGMT(for: date)
-        let minutes = (remote - local) / 60
-
-        if minutes == 0 {
-            return "0h"
-        }
-
+        let minutes = (timeZone.secondsFromGMT(for: date) - TimeZone.current.secondsFromGMT(for: date)) / 60
+        guard minutes != 0 else { return "0h" }
         let sign = minutes > 0 ? "+" : "-"
         let hours = abs(minutes) / 60
         let remaining = abs(minutes) % 60
-
-        if remaining == 0 {
-            return "\(sign)\(hours)h"
-        }
-
-        return "\(sign)\(hours)h\(remaining)m"
+        return remaining == 0 ? "\(sign)\(hours)h" : "\(sign)\(hours)h\(remaining)m"
     }
 
     func isDay(_ date: Date = Date()) -> Bool {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-
         let hour = calendar.component(.hour, from: date)
-
         return hour >= 6 && hour < 18
     }
 
@@ -71,39 +52,15 @@ struct ClockCity: Identifiable, Codable, Hashable {
     }
 
     func symbolColor(_ date: Date = Date()) -> Color {
-        isDay(date) ? .yellow : .cyan
+        isDay(date) ? .orange : .cyan
     }
 
     static let defaults: [ClockCity] = [
-        ClockCity(
-            name: "Mar del Plata",
-            code: "MDQ",
-            zone: "America/Argentina/Buenos_Aires"
-        ),
-        ClockCity(
-            name: "New York",
-            code: "NYC",
-            zone: "America/New_York"
-        ),
-        ClockCity(
-            name: "Leiden",
-            code: "LID",
-            zone: "Europe/Amsterdam"
-        ),
-        ClockCity(
-            name: "Perth",
-            code: "PER",
-            zone: "Australia/Perth"
-        ),
-        ClockCity(
-            name: "Brisbane",
-            code: "BNE",
-            zone: "Australia/Brisbane"
-        ),
-        ClockCity(
-            name: "Sydney",
-            code: "SYD",
-            zone: "Australia/Sydney"
-        )
+        .init(name: "Mar del Plata", code: "MDQ", zone: "America/Argentina/Buenos_Aires"),
+        .init(name: "New York", code: "NYC", zone: "America/New_York"),
+        .init(name: "Leiden", code: "LID", zone: "Europe/Amsterdam"),
+        .init(name: "Perth", code: "PER", zone: "Australia/Perth"),
+        .init(name: "Brisbane", code: "BNE", zone: "Australia/Brisbane"),
+        .init(name: "Sydney", code: "SYD", zone: "Australia/Sydney")
     ]
 }
