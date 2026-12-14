@@ -10,6 +10,11 @@ struct WorldClockApp: App {
 struct WorldClockView: View {
     @AppStorage("worldClock.selectedCities.v1") private var savedCities = Data()
     @State private var showingPicker = false
+    @State private var editMode: EditMode = .inactive
+    @State private var mode: DisplayMode = .list
+    @State private var chartSelection: Date?
+
+    private enum DisplayMode: Hashable { case list, chart }
 
     private var cities: [ClockCity] {
         (try? JSONDecoder().decode([ClockCity].self, from: savedCities)) ?? ClockCity.defaults
@@ -23,43 +28,29 @@ struct WorldClockView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(cities) { city in
-                    TimelineView(.everyMinute) { context in
-                        CityRow(city: city, date: context.date)
-                    }
+            VStack(spacing: 0) {
+                header
+                Picker("Vista", selection: $mode) {
+                    Label("Lista", systemImage: "list.bullet").tag(DisplayMode.list)
+                    Label("Gráfico", systemImage: "chart.bar.xaxis").tag(DisplayMode.chart)
                 }
-                .onDelete { offsets in
-                    var updated = cities
-                    updated.remove(atOffsets: offsets)
-                    save(updated)
-                }
-                .onMove { offsets, destination in
-                    var updated = cities
-                    updated.move(fromOffsets: offsets, toOffset: destination)
-                    save(updated)
-                }
-            }
-            .listStyle(.insetGrouped)
-            .overlay {
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
+
                 if cities.isEmpty {
                     ContentUnavailableView("Sin ciudades", systemImage: "clock", description: Text("Tocá + para agregar una ciudad."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if mode == .list {
+                    cityList
+                } else {
+                    ClockTimelineView(cities: cities, selection: $chartSelection)
                 }
             }
-            .navigationTitle("World Clock")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    EditButton().disabled(cities.isEmpty)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingPicker = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Agregar ciudad")
-                }
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            .toolbar(.hidden, for: .navigationBar)
+            .onChange(of: mode) { _, newMode in
+                if newMode == .chart { editMode = .inactive }
             }
             .sheet(isPresented: $showingPicker) {
                 CityPicker(selected: Set(cities.map(\.id))) { city in
@@ -69,6 +60,74 @@ struct WorldClockView: View {
                 }
             }
         }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("World Clock")
+                .font(.largeTitle.weight(.bold))
+                .tracking(-0.7)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            Button {
+                if mode == .chart { mode = .list }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    editMode = editMode.isEditing ? .inactive : .active
+                }
+            } label: {
+                headerIcon(editMode.isEditing ? "checkmark" : "pencil", emphasized: editMode.isEditing)
+            }
+            .buttonStyle(.plain)
+            .disabled(cities.isEmpty)
+            .opacity(cities.isEmpty ? 0.4 : 1)
+            .accessibilityLabel(editMode.isEditing ? "Terminar edición" : "Editar ciudades")
+
+            Button { showingPicker = true } label: {
+                headerIcon("plus", emphasized: false)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Agregar ciudad")
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 16)
+    }
+
+    private func headerIcon(_ icon: String, emphasized: Bool) -> some View {
+        Image(systemName: icon)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(emphasized ? Color(uiColor: .systemBackground) : Color.primary)
+            .frame(width: 44, height: 44)
+            .background {
+                Circle().fill(emphasized ? Color.primary : Color(uiColor: .secondarySystemGroupedBackground))
+            }
+            .overlay {
+                Circle().strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
+            }
+    }
+
+    private var cityList: some View {
+        List {
+            ForEach(cities) { city in
+                TimelineView(.everyMinute) { context in
+                    CityRow(city: city, date: context.date)
+                }
+            }
+            .onDelete { offsets in
+                var updated = cities
+                updated.remove(atOffsets: offsets)
+                save(updated)
+            }
+            .onMove { offsets, destination in
+                var updated = cities
+                updated.move(fromOffsets: offsets, toOffset: destination)
+                save(updated)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .environment(\.editMode, $editMode)
     }
 }
 
