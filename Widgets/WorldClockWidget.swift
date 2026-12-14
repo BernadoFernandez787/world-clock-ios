@@ -156,7 +156,25 @@ private func makeTimeline(cities: [ClockCity], abbreviated: Bool) -> Timeline<Cl
     let first = (floor(now.timeIntervalSince1970 / 900) + 1) * 900
     var dates = [now]
     dates += (0..<96).map { Date(timeIntervalSince1970: first + Double($0) * 900) }
-    let entries = dates.map { ClockEntry(date: $0, cities: cities, abbreviated: abbreviated) }
+    // Re-anchor at midnight and at daylight-saving transitions, even
+    // when a zone's boundary does not fall on the regular 15-minute grid.
+    if let end = dates.last {
+        for city in cities {
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = city.timeZone
+            var day = calendar.startOfDay(for: now)
+            while let next = calendar.date(byAdding: .day, value: 1, to: day),
+                  next > day, next <= end {
+                if next > now { dates.append(next) }
+                day = next
+            }
+            if let transition = city.timeZone.nextDaylightSavingTimeTransition(after: now),
+               transition <= end { dates.append(transition) }
+        }
+    }
+    let entries = Set(dates).sorted().map {
+        ClockEntry(date: $0, cities: cities, abbreviated: abbreviated)
+    }
     return Timeline(entries: entries, policy: .atEnd)
 }
 
@@ -187,13 +205,26 @@ struct HomeClockProvider: AppIntentTimelineProvider {
 
 private struct LiveCityTime: View {
     let city: ClockCity
+    let date: Date
+
+    // Derive a wall-clock anchor from the city's own local time.
+    // Unlike a formatted currentDate, the dynamic duration does not rely
+    // on WidgetKit preserving a custom time zone in its archived view.
+    private var anchor: Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = city.timeZone
+        let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
+        let seconds = (parts.hour ?? 0) * 3600
+            + (parts.minute ?? 0) * 60 + (parts.second ?? 0)
+        return Date(timeIntervalSince1970: floor(date.timeIntervalSince1970) - Double(seconds))
+    }
+
     var body: some View {
-        let style = Date.VerbatimFormatStyle(
-            format: "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)",
-            locale: Locale(identifier: "en_GB"), timeZone: city.timeZone,
-            calendar: Calendar(identifier: .gregorian)
+        let style = Duration.TimeFormatStyle(
+            pattern: .hourMinute(padHourToLength: 2, roundSeconds: .down),
+            locale: Locale(identifier: "en_GB")
         )
-        Text(.currentDate, format: style)
+        Text(.durationOffset(to: anchor), format: style)
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
     }
 }
@@ -250,7 +281,7 @@ struct LockClockView: View {
                     .font(.system(size: min(9, height * 0.27), weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.65)
                     .frame(maxWidth: .infinity)
-                LiveCityTime(city: city)
+                LiveCityTime(city: city, date: entry.date)
                     .font(.system(size: min(15, height * 0.40), weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
@@ -265,7 +296,7 @@ struct LockClockView: View {
                 Text(name)
                     .font(.system(size: 10, weight: .medium))
                     .lineLimit(1).minimumScaleFactor(0.72)
-                LiveCityTime(city: city)
+                LiveCityTime(city: city, date: entry.date)
                     .font(.system(size: 19, weight: .semibold))
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
@@ -331,7 +362,7 @@ struct HomeClockView: View {
             }
             .font(.system(size: metaSize, weight: .medium))
             .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.65)
-            LiveCityTime(city: city)
+            LiveCityTime(city: city, date: entry.date)
                 .font(.system(size: timeSize, weight: .medium))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .multilineTextAlignment(.leading)
